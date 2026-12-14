@@ -1409,7 +1409,7 @@
           blackHoleTimer: 0,
           blackHoleHeld: false,
           blackHoleDamageAccum: 0,
-          blackHoleRadius: 10,
+          blackHoleRadius: 15,
           tactStage: "idle",
           tactElapsed: 0,
           tactMinDuration: 2.0,
@@ -2968,7 +2968,7 @@
         var kurouzuAirflowGeometry = new THREE.SphereGeometry(0.18, 7, 5);
         var kurouzuVortexRadius = 10.5;
         var kurouzuPuffsPerStrand = 28;
-        var blackHoleVisualRadius = 10;
+        var blackHoleVisualRadius = 15;
         var blackHoleEffect = new THREE.Group();
         var blackHoleGroundMat = new THREE.MeshBasicMaterial({
           color: 0x000000,
@@ -3002,6 +3002,46 @@
         blackHoleInnerRing.rotation.x = -Math.PI / 2;
         blackHoleInnerRing.position.y = 0.075;
         blackHoleEffect.add(blackHoleInnerRing);
+        var blackHoleWaveMeshes = [];
+        var blackHoleWaveBands = [
+          { inner: 0.48, outer: 0.55, color: 0x168aad },
+          { inner: 0.66, outer: 0.73, color: 0x00b4d8 },
+          { inner: 0.84, outer: 0.91, color: 0x48cae4 }
+        ];
+        for (var waveIndex = 0; waveIndex < blackHoleWaveBands.length; waveIndex++) {
+          var waveBand = blackHoleWaveBands[waveIndex];
+          var waveGeometry = new THREE.RingGeometry(
+            blackHoleVisualRadius * waveBand.inner,
+            blackHoleVisualRadius * waveBand.outer,
+            96,
+            2
+          );
+          waveGeometry.rotateX(-Math.PI / 2);
+          var wavePositions = waveGeometry.getAttribute("position");
+          for (var waveVertex = 0; waveVertex < wavePositions.count; waveVertex++) {
+            var waveAngle = Math.atan2(wavePositions.getZ(waveVertex), wavePositions.getX(waveVertex));
+            wavePositions.setY(
+              waveVertex,
+              Math.sin(waveAngle * 7 + waveIndex * 1.8) * (0.28 + waveIndex * 0.06)
+            );
+          }
+          wavePositions.needsUpdate = true;
+          var waveMesh = new THREE.Mesh(
+            waveGeometry,
+            new THREE.MeshBasicMaterial({
+              color: waveBand.color,
+              transparent: true,
+              opacity: 0.52,
+              side: THREE.DoubleSide,
+              depthWrite: false
+            })
+          );
+          waveMesh.position.y = 0.09 + waveIndex * 0.015;
+          waveMesh.renderOrder = 2;
+          waveMesh.userData.phase = waveIndex * 1.7;
+          blackHoleEffect.add(waveMesh);
+          blackHoleWaveMeshes.push(waveMesh);
+        }
         var blackHoleSpikeMat = new THREE.MeshBasicMaterial({
           color: 0x000000,
           side: THREE.DoubleSide,
@@ -3161,6 +3201,7 @@
           kurouzuVortex: kurouzuVortex,
           kurouzuStrands: kurouzuStrands,
           blackHoleEffect: blackHoleEffect,
+          blackHoleWaveMeshes: blackHoleWaveMeshes,
           blackHoleSpikeMeshes: blackHoleSpikeMeshes,
           blackHoleSmokePuffs: blackHoleSmokePuffs,
           blackHoleAirPuffs: blackHoleAirPuffs,
@@ -4343,7 +4384,7 @@
               startY: enemy.mesh ? enemy.mesh.position.y : 0,
               radius: enemy.radius,
               age: 0,
-              duration: 0.9
+              duration: 1.6
             });
             state.enemies.splice(i, 1);
           }
@@ -7214,6 +7255,13 @@
             if (blackHoleActive) {
               nr.blackHoleEffect.rotation.y = -state.clockTime * 0.72;
               nr.blackHoleEffect.scale.setScalar(0.99 + Math.sin(state.clockTime * 7) * 0.025);
+              for (var waveIndex = 0; waveIndex < nr.blackHoleWaveMeshes.length; waveIndex++) {
+                var waveMesh = nr.blackHoleWaveMeshes[waveIndex];
+                var wavePulse = 1 + Math.sin(state.clockTime * 3.8 + waveMesh.userData.phase) * 0.045;
+                waveMesh.scale.set(wavePulse, 1, wavePulse);
+                waveMesh.rotation.y = Math.sin(state.clockTime * 0.8 + waveMesh.userData.phase) * 0.24;
+                waveMesh.material.opacity = 0.34 + Math.sin(state.clockTime * 4.5 + waveMesh.userData.phase) * 0.16;
+              }
               for (var blackHoleSpikeIndex = 0; blackHoleSpikeIndex < nr.blackHoleSpikeMeshes.length; blackHoleSpikeIndex++) {
                 var blackHoleSpike = nr.blackHoleSpikeMeshes[blackHoleSpikeIndex];
                 var blackHoleSpikePulse =
@@ -7506,6 +7554,29 @@
           ctx2d.arc(cx, cy, blackHolePxRadius, 0, Math.PI * 2);
           ctx2d.fill();
           ctx2d.stroke();
+          for (var waveIndex = 0; waveIndex < 3; waveIndex++) {
+            var waveBaseRadius = blackHolePxRadius * (0.48 + waveIndex * 0.18);
+            ctx2d.strokeStyle = waveIndex === 0
+              ? "rgba(22, 138, 173, 0.78)"
+              : waveIndex === 1
+              ? "rgba(0, 180, 216, 0.72)"
+              : "rgba(72, 202, 228, 0.66)";
+            ctx2d.lineWidth = Math.max(1.5, scale * 0.16);
+            ctx2d.beginPath();
+            for (var waveStep = 0; waveStep <= 96; waveStep++) {
+              var waveAngle = (waveStep / 96) * Math.PI * 2;
+              var waveOffset =
+                Math.sin(waveAngle * 7 - state.clockTime * 3 + waveIndex) * scale * 0.3 +
+                Math.sin(waveAngle * 11 + state.clockTime * 2.2) * scale * 0.12;
+              var waveRadius = waveBaseRadius + waveOffset;
+              var waveX = cx + Math.cos(waveAngle) * waveRadius;
+              var waveY = cy + Math.sin(waveAngle) * waveRadius;
+              if (waveStep === 0) ctx2d.moveTo(waveX, waveY);
+              else ctx2d.lineTo(waveX, waveY);
+            }
+            ctx2d.closePath();
+            ctx2d.stroke();
+          }
           ctx2d.fillStyle = "rgba(3, 2, 7, 0.96)";
           for (var blackHoleSpike = 0; blackHoleSpike < 32; blackHoleSpike++) {
             var spikeAngle = (blackHoleSpike / 32) * Math.PI * 2 - state.clockTime * 0.72;
