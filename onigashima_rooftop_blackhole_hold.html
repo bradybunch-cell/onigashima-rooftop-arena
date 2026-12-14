@@ -1493,7 +1493,8 @@
         effects: [],
         craters: [],
         tactRocks: [],
-        lightningBolts: []
+        lightningBolts: [],
+        blackHoleDeaths: []
       };
 
       var state3D = {
@@ -3402,6 +3403,13 @@
             state3D.roomMesh = roomMesh;
             state3D.roomFillMesh = roomFillMesh;
             state3D.embers = embers;
+            for (var deathIdx = 0; deathIdx < state.blackHoleDeaths.length; deathIdx++) {
+              var activeDeath = state.blackHoleDeaths[deathIdx];
+              if (activeDeath.mesh) {
+                scene.add(activeDeath.mesh);
+                activeDeath.scene = scene;
+              }
+            }
 
             if (!this._listenersBound) {
               this._listenersBound = true;
@@ -4327,7 +4335,16 @@
             SoundFX.ko();
             state.kills++;
             spawnEffect(enemy.x, 0.2, enemy.z, 0x08070b, enemy.radius * 2.2, 0.32);
-            if (enemy.mesh && state3D.scene) state3D.scene.remove(enemy.mesh);
+            state.blackHoleDeaths.push({
+              mesh: enemy.mesh,
+              scene: state3D.scene,
+              x: enemy.x,
+              z: enemy.z,
+              startY: enemy.mesh ? enemy.mesh.position.y : 0,
+              radius: enemy.radius,
+              age: 0,
+              duration: 0.9
+            });
             state.enemies.splice(i, 1);
           }
         }
@@ -4335,6 +4352,67 @@
           SoundFX.hit();
           if (!p.awakened) p.awakening = Math.min(100, p.awakening + hitCount);
         }
+      }
+
+      function updateBlackHoleDeaths(dt) {
+        var p = state.player;
+        for (var i = state.blackHoleDeaths.length - 1; i >= 0; i--) {
+          var death = state.blackHoleDeaths[i];
+          death.age += dt;
+          var progress = Math.min(1, death.age / death.duration);
+          var easedProgress = 1 - Math.pow(1 - progress, 3);
+          death.x += (p.x - death.x) * Math.min(1, dt * 5 + easedProgress * dt);
+          death.z += (p.z - death.z) * Math.min(1, dt * 5 + easedProgress * dt);
+
+          if (death.mesh) {
+            death.mesh.position.set(death.x, death.startY - easedProgress * 5.5, death.z);
+            death.mesh.rotation.y += dt * (7 + easedProgress * 12);
+            death.mesh.rotation.x += dt * 3.5;
+            death.mesh.scale.setScalar(Math.max(0.015, 1 - easedProgress));
+            death.mesh.traverse(function (child) {
+              if (!child.isMesh || !child.material || (child.userData && child.userData.isOutline)) return;
+              var materials = Array.isArray(child.material) ? child.material : [child.material];
+              for (var materialIndex = 0; materialIndex < materials.length; materialIndex++) {
+                materials[materialIndex].transparent = true;
+                materials[materialIndex].opacity = 1 - easedProgress;
+              }
+            });
+          }
+
+          if (progress >= 1) {
+            if (death.mesh) {
+              if (death.scene) death.scene.remove(death.mesh);
+              death.mesh.traverse(function (child) {
+                if (!child.isMesh) return;
+                if (child.geometry) child.geometry.dispose();
+                if (!child.material || (child.userData && child.userData.isOutline)) return;
+                var materials = Array.isArray(child.material) ? child.material : [child.material];
+                for (var materialIndex = 0; materialIndex < materials.length; materialIndex++) {
+                  materials[materialIndex].dispose();
+                }
+              });
+            }
+            state.blackHoleDeaths.splice(i, 1);
+          }
+        }
+      }
+
+      function clearBlackHoleDeaths() {
+        for (var i = 0; i < state.blackHoleDeaths.length; i++) {
+          var death = state.blackHoleDeaths[i];
+          if (!death.mesh) continue;
+          if (death.scene) death.scene.remove(death.mesh);
+          death.mesh.traverse(function (child) {
+            if (!child.isMesh) return;
+            if (child.geometry) child.geometry.dispose();
+            if (!child.material || (child.userData && child.userData.isOutline)) return;
+            var materials = Array.isArray(child.material) ? child.material : [child.material];
+            for (var materialIndex = 0; materialIndex < materials.length; materialIndex++) {
+              materials[materialIndex].dispose();
+            }
+          });
+        }
+        state.blackHoleDeaths = [];
       }
 
       function releaseKurouzu() {
@@ -5402,6 +5480,7 @@
 
         clearTactRocks();
         clearCraters();
+        clearBlackHoleDeaths();
         for (var lbI = 0; lbI < state.lightningBolts.length; lbI++) {
           var oldLb = state.lightningBolts[lbI];
           if (oldLb.mesh && state3D.scene) state3D.scene.remove(oldLb.mesh);
@@ -5948,6 +6027,7 @@
             state.craters.splice(crIdx, 1);
           }
         }
+        updateBlackHoleDeaths(dt);
 
         if (!state.inMatch || state.paused || state.ended || state.contextLost) {
           dom.speedlines.classList.remove("active");
@@ -7510,6 +7590,24 @@
           ctx2d.fillRect(enx - enr, eny - enr - 8, enr * 2, 4);
           ctx2d.fillStyle = "#ff6b6b";
           ctx2d.fillRect(enx - enr, eny - enr - 8, enr * 2 * hpRatio, 4);
+        }
+
+        for (var bhI = 0; bhI < state.blackHoleDeaths.length; bhI++) {
+          var bhDeath = state.blackHoleDeaths[bhI];
+          var bhProgress = Math.min(1, bhDeath.age / bhDeath.duration);
+          var bhX = cx + (bhDeath.x - p.x) * scale;
+          var bhY = cy + (bhDeath.z - p.z) * scale;
+          var bhRadius = Math.max(1, bhDeath.radius * scale * 1.45 * (1 - bhProgress));
+          ctx2d.save();
+          ctx2d.globalAlpha = 1 - bhProgress;
+          ctx2d.fillStyle = "#050309";
+          ctx2d.strokeStyle = "#7029a3";
+          ctx2d.lineWidth = Math.max(1, scale * 0.12);
+          ctx2d.beginPath();
+          ctx2d.arc(bhX, bhY, bhRadius, 0, Math.PI * 2);
+          ctx2d.fill();
+          ctx2d.stroke();
+          ctx2d.restore();
         }
 
         var pr = Math.max(8, 1.35 * scale);
