@@ -1407,7 +1407,7 @@
           kurouzuDirX: 0,
           kurouzuDirZ: 1,
           quakePunchTimer: 0,
-          quakePunchDuration: 1.22,
+          quakePunchDuration: 1.36,
           quakePunchElapsed: 0,
           quakePunchImpactDone: false,
           quakeWaveLaunched: false,
@@ -4229,8 +4229,8 @@
 
           var previousX = -3.2;
           var previousZ = 0;
-          for (var crackStep = 1; crackStep <= 4; crackStep++) {
-            var nextX = -3.2 + crackStep * 1.6;
+          for (var crackStep = 1; crackStep <= 6; crackStep++) {
+            var nextX = -4.5 + crackStep * 1.5;
             var nextZ = Math.sin(crackStep * 2.1) * 0.48;
             addGroundCrackSegment(previousX, previousZ, nextX, nextZ);
             if (crackStep % 2 === 0) {
@@ -4239,7 +4239,7 @@
                 nextX,
                 nextZ,
                 nextX + branchDirection * 0.72,
-                nextZ + branchDirection * 1.55
+                nextZ + branchDirection * 2.25
               );
             }
             previousX = nextX;
@@ -4258,7 +4258,7 @@
           z: z,
           maxRadius: 1,
           age: 0,
-          duration: 2.4,
+          duration: 4.5,
           isQuakeGroundCrack: true,
           dirX: dir.x,
           dirZ: dir.z,
@@ -4269,7 +4269,7 @@
       function createQuakeWaveMesh(x, z, dir) {
         if (!state.threeReady || !state3D.scene) return null;
         var group = new THREE.Group();
-        var outerGeometry = new THREE.SphereGeometry(3.3, 32, 20, 0, Math.PI * 2, 0, Math.PI / 2);
+        var outerGeometry = new THREE.SphereGeometry(3.8, 32, 20, 0, Math.PI * 2, 0, Math.PI / 2);
         outerGeometry.rotateX(Math.PI / 2);
         var outerDome = new THREE.Mesh(
           outerGeometry,
@@ -4282,9 +4282,9 @@
             blending: THREE.AdditiveBlending
           })
         );
-        outerDome.scale.set(1.45, 0.9, 1);
+        outerDome.scale.set(1.55, 1.05, 1);
         outerDome.position.y = 3.0;
-        var innerGeometry = new THREE.SphereGeometry(2.72, 28, 18, 0, Math.PI * 2, 0, Math.PI / 2);
+        var innerGeometry = new THREE.SphereGeometry(3.1, 28, 18, 0, Math.PI * 2, 0, Math.PI / 2);
         innerGeometry.rotateX(Math.PI / 2);
         var innerDome = new THREE.Mesh(
           innerGeometry,
@@ -4297,10 +4297,10 @@
             blending: THREE.AdditiveBlending
           })
         );
-        innerDome.scale.set(1.35, 0.88, 1);
+        innerDome.scale.set(1.42, 0.98, 1);
         innerDome.position.y = 2.45;
         var pressureRing = new THREE.Mesh(
-          new THREE.TorusGeometry(3.15, 0.1, 8, 32),
+          new THREE.TorusGeometry(3.7, 0.13, 8, 32),
           new THREE.MeshBasicMaterial({
             color: 0xffffff,
             transparent: true,
@@ -4311,7 +4311,7 @@
         );
         pressureRing.position.set(0, 3.0, 0.06);
         var groundGust = new THREE.Mesh(
-          new THREE.BoxGeometry(8.8, 0.08, 0.12),
+          new THREE.BoxGeometry(11.5, 0.12, 0.2),
           new THREE.MeshBasicMaterial({
             color: 0x8edcff,
             transparent: true,
@@ -4346,14 +4346,20 @@
           previousDistance: 0,
           speed: 29,
           maxDistance: Math.max(30, ARENA_RADIUS),
-          width: 7.5,
+          width: 12.5,
           damage: 82,
           knockback: 27,
           age: 0,
-          nextCrackDistance: 1.5,
+          nextCrackDistance: 1.4,
+          swayPhase: Math.random() * Math.PI * 2,
+          tangentX: dirX,
+          tangentZ: dirZ,
+          previousX: startX,
+          previousZ: startZ,
           hitSet: {},
           mesh: mesh
         });
+        state.screenShake = Math.max(state.screenShake, 0.2);
         SoundFX.slash();
       }
 
@@ -4365,7 +4371,7 @@
         var impactZ = p.z + dir.z * 2.5;
         spawnQuakeCrackEffect(impactX, impactY, impactZ, dir);
         SoundFX.tactSlam();
-        state.screenShake = Math.max(state.screenShake, 0.58);
+        state.screenShake = Math.max(state.screenShake, 0.32);
       }
 
       function updateQuakePunch(dt) {
@@ -4379,7 +4385,7 @@
           p.quakePunchImpactDone = true;
           spawnQuakePunchImpact();
         }
-        if (!p.quakeWaveLaunched && p.quakePunchElapsed >= 1.14) {
+        if (!p.quakeWaveLaunched && p.quakePunchElapsed >= 1.28) {
           p.quakeWaveLaunched = true;
           launchQuakeGroundWave();
         }
@@ -4389,42 +4395,76 @@
         for (var waveIndex = state.quakeWaves.length - 1; waveIndex >= 0; waveIndex--) {
           var wave = state.quakeWaves[waveIndex];
           wave.age += dt;
+          wave.previousX = wave.x;
+          wave.previousZ = wave.z;
           wave.previousDistance = wave.distance;
           wave.distance = Math.min(wave.maxDistance, wave.distance + wave.speed * dt);
-          wave.x = wave.originX + wave.dirX * wave.distance;
-          wave.z = wave.originZ + wave.dirZ * wave.distance;
+          var swayPhase = wave.distance * 0.1 + wave.swayPhase;
+          var sway = Math.sin(swayPhase) * 2.6 + Math.sin(wave.distance * 0.23 + wave.swayPhase * 1.7) * 0.75;
+          var swaySlope =
+            Math.cos(swayPhase) * 0.26 +
+            Math.cos(wave.distance * 0.23 + wave.swayPhase * 1.7) * 0.1725;
+          var perpendicularX = -wave.dirZ;
+          var perpendicularZ = wave.dirX;
+          wave.x = wave.originX + wave.dirX * wave.distance + perpendicularX * sway;
+          wave.z = wave.originZ + wave.dirZ * wave.distance + perpendicularZ * sway;
+          var tangentLength = Math.hypot(wave.dirX + perpendicularX * swaySlope, wave.dirZ + perpendicularZ * swaySlope) || 1;
+          wave.tangentX = (wave.dirX + perpendicularX * swaySlope) / tangentLength;
+          wave.tangentZ = (wave.dirZ + perpendicularZ * swaySlope) / tangentLength;
+          var segmentX = wave.x - wave.previousX;
+          var segmentZ = wave.z - wave.previousZ;
+          var segmentLength = Math.hypot(segmentX, segmentZ) || 0.001;
 
           while (wave.nextCrackDistance <= wave.distance) {
+            var crackDistance = wave.nextCrackDistance;
+            var crackPhase = crackDistance * 0.1 + wave.swayPhase;
+            var crackSway =
+              Math.sin(crackPhase) * 2.6 +
+              Math.sin(crackDistance * 0.23 + wave.swayPhase * 1.7) * 0.75;
+            var crackSlope =
+              Math.cos(crackPhase) * 0.26 +
+              Math.cos(crackDistance * 0.23 + wave.swayPhase * 1.7) * 0.1725;
+            var crackTangentLength = Math.hypot(
+              wave.dirX + perpendicularX * crackSlope,
+              wave.dirZ + perpendicularZ * crackSlope
+            ) || 1;
             spawnQuakeGroundCrack(
-              wave.originX + wave.dirX * wave.nextCrackDistance,
-              wave.originZ + wave.dirZ * wave.nextCrackDistance,
-              { x: wave.dirX, z: wave.dirZ }
+              wave.originX + wave.dirX * crackDistance + perpendicularX * crackSway,
+              wave.originZ + wave.dirZ * crackDistance + perpendicularZ * crackSway,
+              {
+                x: (wave.dirX + perpendicularX * crackSlope) / crackTangentLength,
+                z: (wave.dirZ + perpendicularZ * crackSlope) / crackTangentLength
+              }
             );
-            wave.nextCrackDistance += 3;
+            wave.nextCrackDistance += 2.4;
           }
 
           var hitCount = 0;
           for (var enemyIndex = state.enemies.length - 1; enemyIndex >= 0; enemyIndex--) {
             var enemy = state.enemies[enemyIndex];
             if (wave.hitSet[enemy.id]) continue;
-            var dx = enemy.x - wave.originX;
-            var dz = enemy.z - wave.originZ;
-            var along = dx * wave.dirX + dz * wave.dirZ;
-            var across = Math.abs(dx * wave.dirZ - dz * wave.dirX);
+            var dx = enemy.x - wave.previousX;
+            var dz = enemy.z - wave.previousZ;
+            var along = dx * wave.tangentX + dz * wave.tangentZ;
+            var across = dx * -wave.tangentZ + dz * wave.tangentX;
             if (
-              along + enemy.radius < wave.previousDistance ||
-              along - enemy.radius > wave.distance ||
-              across > wave.width * 0.5 + enemy.radius
+              along + enemy.radius < 0 ||
+              along - enemy.radius > segmentLength ||
+              Math.abs(across) > wave.width * 0.5 + enemy.radius
             ) continue;
 
             wave.hitSet[enemy.id] = true;
             enemy.hp -= wave.damage;
             enemy.hitFlash = 0.16;
-            enemy.stunTimer = Math.max(enemy.stunTimer || 0, 0.55);
-            enemy.vx += wave.dirX * wave.knockback;
-            enemy.vz += wave.dirZ * wave.knockback;
+            enemy.quakeWaveTrap = wave;
+            enemy.quakeWaveTrapTimer = 0.8;
+            enemy.quakeWaveTrapAcross = Math.max(-wave.width * 0.4, Math.min(wave.width * 0.4, across));
+            enemy.quakeWaveTrapAlong = Math.max(-0.75, Math.min(0.75, along - segmentLength));
+            enemy.stunTimer = Math.max(enemy.stunTimer || 0, enemy.quakeWaveTrapTimer);
+            enemy.vx = wave.tangentX * wave.speed;
+            enemy.vz = wave.tangentZ * wave.speed;
             hitCount++;
-            spawnEffect(enemy.x, 0.28, enemy.z, 0xb8e6ff, 2.8, 0.24);
+            spawnEffect(enemy.x, 0.28, enemy.z, 0xb8e6ff, 3.4, 0.32);
             if (enemy.hp <= 0) {
               SoundFX.ko();
               state.kills++;
@@ -4442,8 +4482,9 @@
 
           if (wave.mesh) {
             wave.mesh.position.set(wave.x, 0.18 + Math.sin(wave.age * 20) * 0.06, wave.z);
-            var wavePulse = 1 + Math.sin(wave.age * 18) * 0.045;
-            wave.mesh.scale.set(wavePulse, wavePulse, wavePulse);
+            wave.mesh.rotation.y = Math.atan2(wave.tangentX, wave.tangentZ);
+            var wavePulse = 1 + Math.sin(wave.age * 18) * 0.04;
+            wave.mesh.scale.set(1.3 * wavePulse, 1.12 * wavePulse, 1.25 * wavePulse);
           }
 
           if (wave.distance >= wave.maxDistance) {
@@ -7179,6 +7220,14 @@
 
         for (var eI = 0; eI < state.enemies.length; eI++) {
           var e = state.enemies[eI];
+          if (e.quakeWaveTrapTimer > 0) {
+            e.quakeWaveTrapTimer = Math.max(0, e.quakeWaveTrapTimer - dt);
+            if (e.quakeWaveTrapTimer <= 0) {
+              e.quakeWaveTrap = null;
+              e.quakeWaveTrapAcross = 0;
+              e.quakeWaveTrapAlong = 0;
+            }
+          }
           if (e.gatlingLocked && p.gatlingTimer <= 0) {
             e.gatlingLocked = false;
             e.stunTimer = 0;
@@ -7204,6 +7253,7 @@
           if (isKurouzuPulled) e.stunTimer = Math.max(e.stunTimer || 0, 0.15);
           var isStunned =
             !!e.radioKnifeLifted ||
+            e.quakeWaveTrapTimer > 0 ||
             (e.counterShockStunTimer > 0) ||
             isKurouzuPulled ||
             (!e.isBoss && ((e.stunTimer > 0) || (e.gatlingLocked && p.gatlingTimer > 0)));
@@ -7233,6 +7283,21 @@
 
           e.x += e.vx * dt;
           e.z += e.vz * dt;
+          if (e.quakeWaveTrapTimer > 0 && e.quakeWaveTrap) {
+            var trappedWave = e.quakeWaveTrap;
+            var trappedPerpX = -trappedWave.tangentZ;
+            var trappedPerpZ = trappedWave.tangentX;
+            e.x =
+              trappedWave.x +
+              trappedWave.tangentX * e.quakeWaveTrapAlong +
+              trappedPerpX * e.quakeWaveTrapAcross;
+            e.z =
+              trappedWave.z +
+              trappedWave.tangentZ * e.quakeWaveTrapAlong +
+              trappedPerpZ * e.quakeWaveTrapAcross;
+            e.vx = trappedWave.tangentX * trappedWave.speed;
+            e.vz = trappedWave.tangentZ * trappedWave.speed;
+          }
 
           for (var j = eI + 1; j < state.enemies.length; j++) {
             var o = state.enemies[j];
@@ -7240,7 +7305,12 @@
             var sdz = e.z - o.z;
             var sdist = Math.hypot(sdx, sdz);
             var minSep = e.radius + o.radius;
-            if (sdist > 0.001 && sdist < minSep) {
+            if (
+              sdist > 0.001 &&
+              sdist < minSep &&
+              e.quakeWaveTrapTimer <= 0 &&
+              o.quakeWaveTrapTimer <= 0
+            ) {
               var push = (minSep - sdist) * 0.5;
               var px = (sdx / sdist) * push;
               var pz = (sdz / sdist) * push;
@@ -7281,6 +7351,11 @@
               e.mesh.position.set(e.x, 7.2, e.z);
               e.mesh.rotation.z = Math.sin(state.clockTime * 4 + eI) * 0.04;
               e.mesh.rotation.x = 0;
+            } else if (e.quakeWaveTrapTimer > 0) {
+              e.mesh.position.set(e.x, 0.08, e.z);
+              e.mesh.rotation.z = Math.sin(state.clockTime * 24 + eI) * 0.08;
+              e.mesh.rotation.x = 0.62;
+              e.mesh.rotation.y = Math.atan2(e.quakeWaveTrap.tangentX, e.quakeWaveTrap.tangentZ);
             } else if (isStunned) {
               e.mesh.position.set(e.x, 0, e.z);
               e.mesh.rotation.z = Math.sin(state.clockTime * 28 + eI) * 0.18;
@@ -7875,7 +7950,22 @@
             nr.leftLeg.rotation.z = blackHoleActive ? 0.48 : 0;
             nr.rightLeg.rotation.z = blackHoleActive ? -0.48 : 0;
             nr.rightArm.position.y = blackHoleActive ? 1.48 : 2.58;
-            var quakePunchPitch = quakePunchProgress < 0.14 ? -0.72 : -1.92;
+            var quakePunchPitch;
+            if (quakePunchProgress < 0.18) {
+              quakePunchPitch = -0.35 - (quakePunchProgress / 0.18) * 0.45;
+            } else if (quakePunchProgress < 0.3) {
+              var quakeSnapProgress = (quakePunchProgress - 0.18) / 0.12;
+              quakePunchPitch = -0.8 - (1 - Math.pow(1 - quakeSnapProgress, 3)) * 1.3;
+            } else {
+              quakePunchPitch = -2.1;
+            }
+            nr.root.rotation.x = blackHoleActive ? 0.42 : quakePunchActive ? 0.06 : 0;
+            nr.root.rotation.z = quakePunchActive ? (quakePunchProgress < 0.18 ? 0.08 : -0.04) : 0;
+            nr.rightArm.position.set(
+              quakePunchActive ? 0.64 : 0.82,
+              blackHoleActive ? 1.48 : 2.58,
+              quakePunchActive ? (quakePunchProgress < 0.18 ? -0.24 : 0.48) : 0
+            );
             nr.rightArm.rotation.x = kurouzuActive ? -2.2 : blackHoleActive ? 0.12 : quakePunchActive ? quakePunchPitch : p.attackAnimTimer > 0 ? -1.4 : -stride * 0.45;
             nr.rightArm.rotation.z = kurouzuActive
               ? 0.06 + Math.sin(state.clockTime * 8) * 0.025
@@ -7884,6 +7974,8 @@
             nr.leftArm.rotation.x = kurouzuActive || blackHoleActive
               ? 0
               : quakePunchActive ? -0.28 : p.attackAnimTimer > 0 ? -1.4 : stride * 0.45;
+            nr.leftArm.position.z = quakePunchActive ? 0.12 : 0;
+            nr.rightHand.scale.setScalar(quakePunchActive ? 1.2 : 1);
             nr.headGroup.rotation.x = blackHoleActive ? 0.28 : p.attackAnimTimer > 0 ? -0.04 : 0;
             nr.cape.rotation.x = blackHoleActive ? 0.36 : 0.12 + Math.sin(state.clockTime * 3.2) * 0.035;
             nr.cape.rotation.z = Math.sin(state.clockTime * 2.4) * 0.025;
