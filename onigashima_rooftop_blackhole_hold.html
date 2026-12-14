@@ -1027,7 +1027,7 @@
           <div class="char-name-plate">Blackbeard</div>
           <div class="bounty-amount">&#8383; 3,996,000,000</div>
           <div class="moveset-list">
-            <strong>M1:</strong> Basic strike &bull; <strong>Dash:</strong> Standard dash &bull; <strong>1:</strong> Kurouzu (Dark, hold) / Quake Punch (Quake) &bull; <strong>2:</strong> Black Hole (Dark, hold) &bull; <strong>Q:</strong> Dark / Quake
+            <strong>M1:</strong> Basic strike &bull; <strong>Dash:</strong> Standard dash &bull; <strong>1:</strong> Kurouzu (Dark, hold) / Quake Punch, then Ground Wave (Quake) &bull; <strong>2:</strong> Black Hole (Dark, hold) &bull; <strong>Q:</strong> Dark / Quake
           </div>
         </div>
 
@@ -1407,9 +1407,10 @@
           kurouzuDirX: 0,
           kurouzuDirZ: 1,
           quakePunchTimer: 0,
-          quakePunchDuration: 0.42,
+          quakePunchDuration: 1.22,
           quakePunchElapsed: 0,
           quakePunchImpactDone: false,
+          quakeWaveLaunched: false,
           quakePunchDirX: 0,
           quakePunchDirZ: 1,
           blackHoleTimer: 0,
@@ -1497,6 +1498,7 @@
         enemies: [],
         projectiles: [],
         windBullets: [],
+        quakeWaves: [],
         effects: [],
         craters: [],
         tactRocks: [],
@@ -4143,6 +4145,20 @@
             }
           }
 
+          var impactDomeGeometry = new THREE.SphereGeometry(2.7, 28, 18, 0, Math.PI * 2, 0, Math.PI / 2);
+          impactDomeGeometry.rotateX(Math.PI / 2);
+          var impactDome = new THREE.Mesh(
+            impactDomeGeometry,
+            new THREE.MeshBasicMaterial({
+              color: 0xb8e6ff,
+              transparent: true,
+              opacity: 0.42,
+              side: THREE.DoubleSide,
+              depthWrite: false,
+              blending: THREE.AdditiveBlending
+            })
+          );
+          group.add(impactDome);
           var ring = new THREE.Mesh(
             new THREE.RingGeometry(2.15, 2.24, 48),
             new THREE.MeshBasicMaterial({
@@ -4174,65 +4190,174 @@
         });
       }
 
-      function spawnQuakeWindProjectile(x, y, z, dir, targetDistance) {
-        var speed = 52;
+      function spawnQuakeGroundCrack(x, z, dir) {
         var mesh = null;
         if (state.threeReady && state3D.scene) {
           var group = new THREE.Group();
-          var windMat = new THREE.MeshBasicMaterial({
-            color: 0xb8e6ff,
-            transparent: true,
-            opacity: 0.82,
-            depthWrite: false,
-            blending: THREE.AdditiveBlending
-          });
-          var coreMat = new THREE.MeshBasicMaterial({
-            color: 0xffffff,
+          var darkMat = new THREE.MeshBasicMaterial({
+            color: 0x12141b,
             transparent: true,
             opacity: 0.98,
+            depthWrite: false
+          });
+          var glowMat = new THREE.MeshBasicMaterial({
+            color: 0x8edcff,
+            transparent: true,
+            opacity: 0.72,
             depthWrite: false,
             blending: THREE.AdditiveBlending
           });
-          var core = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.2, 2.4), coreMat);
-          var sideLeft = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.12, 2.05), windMat);
-          var sideRight = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.12, 2.05), windMat);
-          sideLeft.position.set(-0.4, 0.08, -0.12);
-          sideRight.position.set(0.4, -0.08, -0.12);
-          var ring = new THREE.Mesh(
-            new THREE.TorusGeometry(0.56, 0.075, 7, 18),
-            new THREE.MeshBasicMaterial({
-              color: 0x74c0fc,
-              transparent: true,
-              opacity: 0.9,
-              depthWrite: false,
-              blending: THREE.AdditiveBlending
-            })
-          );
-          ring.position.z = 0.7;
-          group.add(core, sideLeft, sideRight, ring);
-          group.position.set(x, y, z);
+          var addGroundCrackSegment = function (x1, z1, x2, z2) {
+            var dx = x2 - x1;
+            var dz = z2 - z1;
+            var length = Math.max(0.08, Math.hypot(dx, dz));
+            var darkSegment = new THREE.Mesh(
+              new THREE.BoxGeometry(length, 0.055, 0.16),
+              darkMat
+            );
+            darkSegment.position.set((x1 + x2) * 0.5, 0.035, (z1 + z2) * 0.5);
+            darkSegment.rotation.y = -Math.atan2(dz, dx);
+            group.add(darkSegment);
+            var glowSegment = new THREE.Mesh(
+              new THREE.BoxGeometry(length, 0.025, 0.045),
+              glowMat
+            );
+            glowSegment.position.set((x1 + x2) * 0.5, 0.07, (z1 + z2) * 0.5);
+            glowSegment.rotation.y = -Math.atan2(dz, dx);
+            group.add(glowSegment);
+          };
+
+          var previousX = -3.2;
+          var previousZ = 0;
+          for (var crackStep = 1; crackStep <= 4; crackStep++) {
+            var nextX = -3.2 + crackStep * 1.6;
+            var nextZ = Math.sin(crackStep * 2.1) * 0.48;
+            addGroundCrackSegment(previousX, previousZ, nextX, nextZ);
+            if (crackStep % 2 === 0) {
+              var branchDirection = crackStep % 4 === 0 ? 1 : -1;
+              addGroundCrackSegment(
+                nextX,
+                nextZ,
+                nextX + branchDirection * 0.72,
+                nextZ + branchDirection * 1.55
+              );
+            }
+            previousX = nextX;
+            previousZ = nextZ;
+          }
+
+          group.position.set(x, 0, z);
           group.rotation.y = Math.atan2(dir.x, dir.z);
           state3D.scene.add(group);
           mesh = group;
         }
 
-        state.windBullets.push({
+        state.effects.push({
           x: x,
-          y: y,
+          y: 0,
           z: z,
-          vx: dir.x * speed,
-          vz: dir.z * speed,
-          radius: 1.6,
-          dmg: 54,
-          knockback: 28,
+          maxRadius: 1,
           age: 0,
-          maxAge: Math.min(0.82, Math.max(0.32, targetDistance / speed + 0.16)),
-          isQuake: true,
+          duration: 2.4,
+          isQuakeGroundCrack: true,
+          dirX: dir.x,
+          dirZ: dir.z,
           mesh: mesh
         });
       }
 
-      function launchQuakePunchWave() {
+      function createQuakeWaveMesh(x, z, dir) {
+        if (!state.threeReady || !state3D.scene) return null;
+        var group = new THREE.Group();
+        var outerGeometry = new THREE.SphereGeometry(3.3, 32, 20, 0, Math.PI * 2, 0, Math.PI / 2);
+        outerGeometry.rotateX(Math.PI / 2);
+        var outerDome = new THREE.Mesh(
+          outerGeometry,
+          new THREE.MeshBasicMaterial({
+            color: 0xb8e6ff,
+            transparent: true,
+            opacity: 0.58,
+            side: THREE.DoubleSide,
+            depthWrite: false,
+            blending: THREE.AdditiveBlending
+          })
+        );
+        outerDome.scale.set(1.45, 0.9, 1);
+        outerDome.position.y = 3.0;
+        var innerGeometry = new THREE.SphereGeometry(2.72, 28, 18, 0, Math.PI * 2, 0, Math.PI / 2);
+        innerGeometry.rotateX(Math.PI / 2);
+        var innerDome = new THREE.Mesh(
+          innerGeometry,
+          new THREE.MeshBasicMaterial({
+            color: 0xeffaff,
+            transparent: true,
+            opacity: 0.72,
+            side: THREE.DoubleSide,
+            depthWrite: false,
+            blending: THREE.AdditiveBlending
+          })
+        );
+        innerDome.scale.set(1.35, 0.88, 1);
+        innerDome.position.y = 2.45;
+        var pressureRing = new THREE.Mesh(
+          new THREE.TorusGeometry(3.15, 0.1, 8, 32),
+          new THREE.MeshBasicMaterial({
+            color: 0xffffff,
+            transparent: true,
+            opacity: 0.94,
+            depthWrite: false,
+            blending: THREE.AdditiveBlending
+          })
+        );
+        pressureRing.position.set(0, 3.0, 0.06);
+        var groundGust = new THREE.Mesh(
+          new THREE.BoxGeometry(8.8, 0.08, 0.12),
+          new THREE.MeshBasicMaterial({
+            color: 0x8edcff,
+            transparent: true,
+            opacity: 0.84,
+            depthWrite: false,
+            blending: THREE.AdditiveBlending
+          })
+        );
+        groundGust.position.set(0, 0.05, -0.45);
+        group.add(outerDome, innerDome, pressureRing, groundGust);
+        group.position.set(x, 0.18, z);
+        group.rotation.y = Math.atan2(dir.x, dir.z);
+        state3D.scene.add(group);
+        return group;
+      }
+
+      function launchQuakeGroundWave() {
+        var p = state.player;
+        var dirX = p.quakePunchDirX;
+        var dirZ = p.quakePunchDirZ;
+        var startX = p.x + dirX * 2.9;
+        var startZ = p.z + dirZ * 2.9;
+        var mesh = createQuakeWaveMesh(startX, startZ, { x: dirX, z: dirZ });
+        state.quakeWaves.push({
+          originX: startX,
+          originZ: startZ,
+          x: startX,
+          z: startZ,
+          dirX: dirX,
+          dirZ: dirZ,
+          distance: 0,
+          previousDistance: 0,
+          speed: 29,
+          maxDistance: Math.max(30, ARENA_RADIUS),
+          width: 7.5,
+          damage: 82,
+          knockback: 27,
+          age: 0,
+          nextCrackDistance: 1.5,
+          hitSet: {},
+          mesh: mesh
+        });
+        SoundFX.slash();
+      }
+
+      function spawnQuakePunchImpact() {
         var p = state.player;
         var dir = { x: p.quakePunchDirX, z: p.quakePunchDirZ };
         var impactX = p.x + dir.x * 2.5;
@@ -4240,44 +4365,98 @@
         var impactZ = p.z + dir.z * 2.5;
         spawnQuakeCrackEffect(impactX, impactY, impactZ, dir);
         SoundFX.tactSlam();
-        state.screenShake = Math.max(state.screenShake, 0.32);
-
-        var targets = [];
-        for (var i = 0; i < state.enemies.length; i++) {
-          var enemy = state.enemies[i];
-          var dx = enemy.x - impactX;
-          var dz = enemy.z - impactZ;
-          var distance = Math.hypot(dx, dz);
-          var forward = dx * dir.x + dz * dir.z;
-          if (distance <= 34 && forward >= -1) targets.push({ enemy: enemy, distance: distance });
-        }
-        targets.sort(function (a, b) { return a.distance - b.distance; });
-
-        if (targets.length === 0) {
-          spawnQuakeWindProjectile(impactX, impactY, impactZ, dir, 30);
-          return;
-        }
-
-        for (var targetIndex = 0; targetIndex < Math.min(4, targets.length); targetIndex++) {
-          var target = targets[targetIndex].enemy;
-          var aimX = target.x + target.vx * 0.08 - impactX;
-          var aimZ = target.z + target.vz * 0.08 - impactZ;
-          var aimDistance = Math.hypot(aimX, aimZ);
-          var projectileDir = aimDistance > 0.001
-            ? { x: aimX / aimDistance, z: aimZ / aimDistance }
-            : dir;
-          spawnQuakeWindProjectile(impactX, impactY, impactZ, projectileDir, aimDistance);
-        }
+        state.screenShake = Math.max(state.screenShake, 0.58);
       }
 
       function updateQuakePunch(dt) {
         var p = state.player;
         if (p.char !== "nightwake" || p.quakePunchTimer <= 0) return;
+        p.vx = 0;
+        p.vz = 0;
         p.quakePunchElapsed = Math.min(p.quakePunchDuration, p.quakePunchElapsed + dt);
         p.quakePunchTimer = Math.max(0, p.quakePunchTimer - dt);
-        if (!p.quakePunchImpactDone && p.quakePunchElapsed >= 0.16) {
+        if (!p.quakePunchImpactDone && p.quakePunchElapsed >= 0.14) {
           p.quakePunchImpactDone = true;
-          launchQuakePunchWave();
+          spawnQuakePunchImpact();
+        }
+        if (!p.quakeWaveLaunched && p.quakePunchElapsed >= 1.14) {
+          p.quakeWaveLaunched = true;
+          launchQuakeGroundWave();
+        }
+      }
+
+      function updateQuakeWaves(dt) {
+        for (var waveIndex = state.quakeWaves.length - 1; waveIndex >= 0; waveIndex--) {
+          var wave = state.quakeWaves[waveIndex];
+          wave.age += dt;
+          wave.previousDistance = wave.distance;
+          wave.distance = Math.min(wave.maxDistance, wave.distance + wave.speed * dt);
+          wave.x = wave.originX + wave.dirX * wave.distance;
+          wave.z = wave.originZ + wave.dirZ * wave.distance;
+
+          while (wave.nextCrackDistance <= wave.distance) {
+            spawnQuakeGroundCrack(
+              wave.originX + wave.dirX * wave.nextCrackDistance,
+              wave.originZ + wave.dirZ * wave.nextCrackDistance,
+              { x: wave.dirX, z: wave.dirZ }
+            );
+            wave.nextCrackDistance += 3;
+          }
+
+          var hitCount = 0;
+          for (var enemyIndex = state.enemies.length - 1; enemyIndex >= 0; enemyIndex--) {
+            var enemy = state.enemies[enemyIndex];
+            if (wave.hitSet[enemy.id]) continue;
+            var dx = enemy.x - wave.originX;
+            var dz = enemy.z - wave.originZ;
+            var along = dx * wave.dirX + dz * wave.dirZ;
+            var across = Math.abs(dx * wave.dirZ - dz * wave.dirX);
+            if (
+              along + enemy.radius < wave.previousDistance ||
+              along - enemy.radius > wave.distance ||
+              across > wave.width * 0.5 + enemy.radius
+            ) continue;
+
+            wave.hitSet[enemy.id] = true;
+            enemy.hp -= wave.damage;
+            enemy.hitFlash = 0.16;
+            enemy.stunTimer = Math.max(enemy.stunTimer || 0, 0.55);
+            enemy.vx += wave.dirX * wave.knockback;
+            enemy.vz += wave.dirZ * wave.knockback;
+            hitCount++;
+            spawnEffect(enemy.x, 0.28, enemy.z, 0xb8e6ff, 2.8, 0.24);
+            if (enemy.hp <= 0) {
+              SoundFX.ko();
+              state.kills++;
+              spawnEffect(enemy.x, 0.25, enemy.z, 0xeffaff, enemy.radius * 2.6, 0.4);
+              if (enemy.mesh && state3D.scene) state3D.scene.remove(enemy.mesh);
+              state.enemies.splice(enemyIndex, 1);
+            }
+          }
+          if (hitCount > 0) {
+            SoundFX.hit();
+            if (!state.player.awakened) {
+              state.player.awakening = Math.min(100, state.player.awakening + hitCount * 7);
+            }
+          }
+
+          if (wave.mesh) {
+            wave.mesh.position.set(wave.x, 0.18 + Math.sin(wave.age * 20) * 0.06, wave.z);
+            var wavePulse = 1 + Math.sin(wave.age * 18) * 0.045;
+            wave.mesh.scale.set(wavePulse, wavePulse, wavePulse);
+          }
+
+          if (wave.distance >= wave.maxDistance) {
+            if (wave.mesh && state3D.scene) {
+              state3D.scene.remove(wave.mesh);
+              wave.mesh.traverse(function (child) {
+                if (!child.isMesh) return;
+                if (child.geometry) child.geometry.dispose();
+                if (child.material) child.material.dispose();
+              });
+            }
+            state.quakeWaves.splice(waveIndex, 1);
+          }
         }
       }
 
@@ -4716,6 +4895,7 @@
       function performM1() {
         var p = state.player;
         if (p.cd.m1 > 0 || !state.inMatch || state.paused || state.ended) return;
+        if (p.char === "nightwake" && p.quakePunchTimer > 0) return;
         p.cd.m1 = p.awakened ? 0.22 : 0.3;
         p.attackAnimTimer = 0.24;
         p.comboStep = (p.comboStep + 1) % 3;
@@ -4829,8 +5009,12 @@
             p.quakePunchTimer = p.quakePunchDuration;
             p.quakePunchElapsed = 0;
             p.quakePunchImpactDone = false;
+            p.quakeWaveLaunched = false;
             p.quakePunchDirX = quakeDir.x;
             p.quakePunchDirZ = quakeDir.z;
+            p.vx = 0;
+            p.vy = 0;
+            p.vz = 0;
             p.attackAnimTimer = p.quakePunchDuration;
             SoundFX.slash();
             showBanner("GURA GURA - AIR SHATTER!", 1.1);
@@ -4959,7 +5143,7 @@
             showBanner("SWITCH TO DARK FOR BLACK HOLE", 1.0);
             return true;
           }
-          if (p.cd.s2 > 0 || p.blackHoleHeld || p.kurouzuHeld || p.kurouzuTimer > 0) return true;
+          if (p.cd.s2 > 0 || p.blackHoleHeld || p.kurouzuHeld || p.kurouzuTimer > 0 || p.quakePunchTimer > 0) return true;
           if (p.energy < 25) {
             showBanner("NEED 25 ENERGY", 0.9);
             return true;
@@ -5354,6 +5538,7 @@
         var p = state.player;
         if (!state.inMatch || state.paused || state.ended) return;
         if (p.char === "nightwake") {
+          if (p.quakePunchTimer > 0) return;
           p.nightwakeQMode = p.nightwakeQMode === "Dark" ? "Quake" : "Dark";
           if (p.nightwakeQMode !== "Dark" && p.kurouzuTimer > 0) {
             releaseKurouzu();
@@ -5625,7 +5810,7 @@
       function performDash() {
         var p = state.player;
         if (p.cd.dash > 0 || !state.inMatch || state.paused || state.ended ||
-            (p.char === "nightwake" && p.blackHoleHeld)) return;
+            (p.char === "nightwake" && (p.blackHoleHeld || p.quakePunchTimer > 0))) return;
         p.cd.dash = 0.85;
         p.invulnTimer = Math.max(p.invulnTimer, 0.32);
         var dir = getAimDirection();
@@ -5656,7 +5841,7 @@
       function performJump() {
         var p = state.player;
         if (!state.inMatch || state.paused || state.ended ||
-            (p.char === "nightwake" && p.blackHoleHeld)) return;
+            (p.char === "nightwake" && (p.blackHoleHeld || p.quakePunchTimer > 0))) return;
         var maxJumps = p.char === "luffy" && p.awakened ? 3 : 2;
         if (p.grounded || p.jumpsUsed < maxJumps) {
           var isDoubleJump = !p.grounded && p.jumpsUsed >= 1;
@@ -5776,6 +5961,7 @@
         p.quakePunchTimer = 0;
         p.quakePunchElapsed = 0;
         p.quakePunchImpactDone = false;
+        p.quakeWaveLaunched = false;
         p.blackHoleTimer = 0;
         p.blackHoleHeld = false;
         p.blackHoleFade = 0;
@@ -5806,6 +5992,17 @@
           if (oldWb.mesh && state3D.scene) state3D.scene.remove(oldWb.mesh);
         }
         state.windBullets = [];
+        for (var quakeWaveClearIndex = 0; quakeWaveClearIndex < state.quakeWaves.length; quakeWaveClearIndex++) {
+          var oldQuakeWave = state.quakeWaves[quakeWaveClearIndex];
+          if (!oldQuakeWave.mesh) continue;
+          if (state3D.scene) state3D.scene.remove(oldQuakeWave.mesh);
+          oldQuakeWave.mesh.traverse(function (child) {
+            if (!child.isMesh) return;
+            if (child.geometry) child.geometry.dispose();
+            if (child.material) child.material.dispose();
+          });
+        }
+        state.quakeWaves = [];
         state.projectiles = [];
         for (var i = 0; i < state.effects.length; i++) {
           var fx = state.effects[i];
@@ -6369,6 +6566,7 @@
         updateKurouzu(dt);
         updateBlackHole(dt);
         updateQuakePunch(dt);
+        updateQuakeWaves(dt);
 
         if (p.attackAnimTimer > 0) p.attackAnimTimer = Math.max(0, p.attackAnimTimer - dt);
         if (p.m1PunchTimer > 0) {
@@ -6856,8 +7054,9 @@
         if (!p.grounded) {
           p.vy -= 32 * dt;
         }
-        if (p.char === "nightwake" && p.blackHoleHeld) {
+        if (p.char === "nightwake" && (p.blackHoleHeld || p.quakePunchTimer > 0)) {
           p.vx = 0;
+          if (p.quakePunchTimer > 0) p.vy = 0;
           p.vz = 0;
         } else if (p.gammaKnifeTimer > 0) {
           var gammaStep = Math.min(34 * dt, p.gammaKnifeDistanceRemaining);
@@ -7123,7 +7322,7 @@
               if (!p.awakened) {
                 p.awakening = Math.min(100, p.awakening + 7);
               }
-              spawnEffect(wbe.x, 1.1, wbe.z, wb.isQuake ? 0xe9f5ff : p.awakened ? 0xffffff : 0x74c0fc, 2.8, 0.2);
+              spawnEffect(wbe.x, 1.1, wbe.z, p.awakened ? 0xffffff : 0x74c0fc, 2.8, 0.2);
               if (wbe.hp <= 0) {
                 SoundFX.ko();
                 state.kills++;
@@ -7219,6 +7418,8 @@
               var crackScale = 0.78 + t * fx.maxRadius;
               fx.mesh.scale.set(crackScale, crackScale, 1);
               fx.mesh.rotation.z = Math.sin(state.clockTime * 28) * 0.025;
+            } else if (fx.isQuakeGroundCrack) {
+              fx.mesh.scale.set(1, 1, 1);
             } else {
               var s = 0.25 + t * fx.maxRadius;
               fx.mesh.scale.set(s, s, s);
@@ -7674,7 +7875,7 @@
             nr.leftLeg.rotation.z = blackHoleActive ? 0.48 : 0;
             nr.rightLeg.rotation.z = blackHoleActive ? -0.48 : 0;
             nr.rightArm.position.y = blackHoleActive ? 1.48 : 2.58;
-            var quakePunchPitch = quakePunchProgress < 0.2 ? -0.72 : quakePunchProgress < 0.72 ? -1.88 : -1.3;
+            var quakePunchPitch = quakePunchProgress < 0.14 ? -0.72 : -1.92;
             nr.rightArm.rotation.x = kurouzuActive ? -2.2 : blackHoleActive ? 0.12 : quakePunchActive ? quakePunchPitch : p.attackAnimTimer > 0 ? -1.4 : -stride * 0.45;
             nr.rightArm.rotation.z = kurouzuActive
               ? 0.06 + Math.sin(state.clockTime * 8) * 0.025
@@ -7972,6 +8173,32 @@
           var prog = Math.min(1, fx.age / Math.max(0.01, fx.duration));
           var ex = cx + (fx.x - p.x) * scale;
           var ey = cy + (fx.z - p.z) * scale;
+          if (fx.isQuakeGroundCrack) {
+            ctx2d.save();
+            ctx2d.translate(ex, ey);
+            ctx2d.rotate(Math.atan2(fx.dirZ, fx.dirX) + Math.PI / 2);
+            ctx2d.globalAlpha = 1 - prog;
+            ctx2d.strokeStyle = "#151820";
+            ctx2d.lineWidth = Math.max(2, scale * 0.18);
+            var groundCrackWidth = scale * 3.2;
+            ctx2d.beginPath();
+            ctx2d.moveTo(-groundCrackWidth, 0);
+            ctx2d.lineTo(-groundCrackWidth * 0.62, scale * 0.22);
+            ctx2d.lineTo(-groundCrackWidth * 0.24, -scale * 0.18);
+            ctx2d.lineTo(groundCrackWidth * 0.16, scale * 0.2);
+            ctx2d.lineTo(groundCrackWidth * 0.58, -scale * 0.16);
+            ctx2d.lineTo(groundCrackWidth, 0);
+            ctx2d.stroke();
+            ctx2d.lineWidth = Math.max(1, scale * 0.08);
+            ctx2d.beginPath();
+            ctx2d.moveTo(-scale * 0.55, scale * 0.04);
+            ctx2d.lineTo(-scale * 0.82, scale * 0.72);
+            ctx2d.moveTo(scale * 0.5, -scale * 0.02);
+            ctx2d.lineTo(scale * 0.82, -scale * 0.64);
+            ctx2d.stroke();
+            ctx2d.restore();
+            continue;
+          }
           if (fx.isQuakeCrack) {
             ctx2d.save();
             ctx2d.translate(ex, ey);
@@ -8005,24 +8232,25 @@
           ctx2d.stroke();
         }
 
-        for (var quakeBulletIndex = 0; quakeBulletIndex < state.windBullets.length; quakeBulletIndex++) {
-          var quakeBullet = state.windBullets[quakeBulletIndex];
-          if (!quakeBullet.isQuake) continue;
-          var quakeBulletX = cx + (quakeBullet.x - p.x) * scale;
-          var quakeBulletY = cy + (quakeBullet.z - p.z) * scale;
+        for (var quakeWaveIndex = 0; quakeWaveIndex < state.quakeWaves.length; quakeWaveIndex++) {
+          var quakeWave = state.quakeWaves[quakeWaveIndex];
+          var quakeWaveX = cx + (quakeWave.x - p.x) * scale;
+          var quakeWaveY = cy + (quakeWave.z - p.z) * scale;
           ctx2d.save();
-          ctx2d.translate(quakeBulletX, quakeBulletY);
-          ctx2d.rotate(Math.atan2(quakeBullet.vz, quakeBullet.vx));
-          ctx2d.globalAlpha = Math.max(0, 1 - quakeBullet.age / quakeBullet.maxAge);
+          ctx2d.translate(quakeWaveX, quakeWaveY);
+          ctx2d.rotate(Math.atan2(quakeWave.dirZ, quakeWave.dirX) + Math.PI / 2);
+          ctx2d.globalAlpha = 0.78;
           ctx2d.strokeStyle = "#b8e6ff";
-          ctx2d.lineWidth = Math.max(2, scale * 0.16);
+          ctx2d.lineWidth = Math.max(3, scale * 0.3);
+          var quakeWaveRadius = quakeWave.width * scale * 0.5;
           ctx2d.beginPath();
-          ctx2d.moveTo(-scale * 1.15, 0);
-          ctx2d.lineTo(scale * 0.75, 0);
-          ctx2d.moveTo(-scale * 0.72, -scale * 0.2);
-          ctx2d.lineTo(scale * 0.45, -scale * 0.2);
-          ctx2d.moveTo(-scale * 0.72, scale * 0.2);
-          ctx2d.lineTo(scale * 0.45, scale * 0.2);
+          ctx2d.arc(0, 0, quakeWaveRadius, Math.PI, Math.PI * 2);
+          ctx2d.stroke();
+          ctx2d.strokeStyle = "rgba(255, 255, 255, 0.8)";
+          ctx2d.lineWidth = Math.max(1.5, scale * 0.12);
+          ctx2d.beginPath();
+          ctx2d.moveTo(-quakeWaveRadius, 0);
+          ctx2d.lineTo(quakeWaveRadius, 0);
           ctx2d.stroke();
           ctx2d.restore();
         }
