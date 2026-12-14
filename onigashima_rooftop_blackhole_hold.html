@@ -3004,9 +3004,9 @@
         blackHoleEffect.add(blackHoleInnerRing);
         var blackHoleWaveMeshes = [];
         var blackHoleWaveBands = [
-          { inner: 0.48, outer: 0.55, color: 0x168aad },
-          { inner: 0.66, outer: 0.73, color: 0x00b4d8 },
-          { inner: 0.84, outer: 0.91, color: 0x48cae4 }
+          { inner: 0.48, outer: 0.55, color: 0x7029a3 },
+          { inner: 0.66, outer: 0.73, color: 0x9b4dff },
+          { inner: 0.84, outer: 0.91, color: 0xd084ff }
         ];
         for (var waveIndex = 0; waveIndex < blackHoleWaveBands.length; waveIndex++) {
           var waveBand = blackHoleWaveBands[waveIndex];
@@ -7557,10 +7557,10 @@
           for (var waveIndex = 0; waveIndex < 3; waveIndex++) {
             var waveBaseRadius = blackHolePxRadius * (0.48 + waveIndex * 0.18);
             ctx2d.strokeStyle = waveIndex === 0
-              ? "rgba(22, 138, 173, 0.78)"
+              ? "rgba(112, 41, 163, 0.78)"
               : waveIndex === 1
-              ? "rgba(0, 180, 216, 0.72)"
-              : "rgba(72, 202, 228, 0.66)";
+              ? "rgba(155, 77, 255, 0.72)"
+              : "rgba(208, 132, 255, 0.66)";
             ctx2d.lineWidth = Math.max(1.5, scale * 0.16);
             ctx2d.beginPath();
             for (var waveStep = 0; waveStep <= 96; waveStep++) {
