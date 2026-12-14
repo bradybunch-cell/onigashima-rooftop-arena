@@ -1027,7 +1027,7 @@
           <div class="char-name-plate">Blackbeard</div>
           <div class="bounty-amount">&#8383; 3,996,000,000</div>
           <div class="moveset-list">
-            <strong>M1:</strong> Basic strike &bull; <strong>Dash:</strong> Standard dash &bull; <strong>Hold 1:</strong> Kurouzu (Dark, up to 6s; 4s cooldown) &bull; <strong>Q:</strong> Dark / Quake
+            <strong>M1:</strong> Basic strike &bull; <strong>Dash:</strong> Standard dash &bull; <strong>1:</strong> Kurouzu (Dark, hold) / Quake Punch (Quake) &bull; <strong>2:</strong> Black Hole (Dark, hold) &bull; <strong>Q:</strong> Dark / Quake
           </div>
         </div>
 
@@ -1406,6 +1406,12 @@
           kurouzuRadius: 22,
           kurouzuDirX: 0,
           kurouzuDirZ: 1,
+          quakePunchTimer: 0,
+          quakePunchDuration: 0.42,
+          quakePunchElapsed: 0,
+          quakePunchImpactDone: false,
+          quakePunchDirX: 0,
+          quakePunchDirZ: 1,
           blackHoleTimer: 0,
           blackHoleHeld: false,
           blackHoleFade: 0,
@@ -1605,14 +1611,14 @@
           dom.hudCharName.textContent = "BLACKBEARD";
           dom.lblM1.textContent = "Basic Strike";
           dom.lblDash.textContent = "Dash";
-          dom.lblS1.textContent = p.nightwakeQMode === "Dark" ? "Kurouzu" : "Not Added";
+          dom.lblS1.textContent = p.nightwakeQMode === "Dark" ? "Kurouzu" : "Quake Punch";
           dom.lblS2.textContent = p.nightwakeQMode === "Dark" ? "Black Hole" : "Not Added";
           dom.lblS3.textContent = "Not Added";
           dom.lblQ.textContent = p.nightwakeQMode;
           dom.lblAw.textContent = "No Awakening";
 
           dom.tLblM1.textContent = "STRIKE";
-          dom.tLbl1.textContent = p.nightwakeQMode === "Dark" ? "KUROUZU" : "—";
+          dom.tLbl1.textContent = p.nightwakeQMode === "Dark" ? "KUROUZU" : "QUAKE PUNCH";
           dom.tLbl2.textContent = p.nightwakeQMode === "Dark" ? "BLACK HOLE" : "—";
           dom.tLbl3.textContent = "—";
           dom.tLblQ.textContent = p.nightwakeQMode;
@@ -4072,6 +4078,209 @@
         });
       }
 
+      function spawnQuakeCrackEffect(x, y, z, dir) {
+        var mesh = null;
+        if (state.threeReady && state3D.scene) {
+          var group = new THREE.Group();
+          var brightMat = new THREE.MeshBasicMaterial({
+            color: 0xe9f5ff,
+            transparent: true,
+            opacity: 0.98,
+            side: THREE.DoubleSide,
+            depthWrite: false,
+            blending: THREE.AdditiveBlending
+          });
+          var blueMat = new THREE.MeshBasicMaterial({
+            color: 0x74c0fc,
+            transparent: true,
+            opacity: 0.9,
+            side: THREE.DoubleSide,
+            depthWrite: false,
+            blending: THREE.AdditiveBlending
+          });
+          var addCrackSegment = function (x1, y1, x2, y2, material, thickness) {
+            var dx = x2 - x1;
+            var dy = y2 - y1;
+            var segment = new THREE.Mesh(
+              new THREE.BoxGeometry(Math.max(0.08, Math.hypot(dx, dy)), thickness, thickness),
+              material
+            );
+            segment.position.set((x1 + x2) * 0.5, (y1 + y2) * 0.5, 0);
+            segment.rotation.z = Math.atan2(dy, dx);
+            group.add(segment);
+          };
+
+          for (var rayIndex = 0; rayIndex < 9; rayIndex++) {
+            var rayAngle = (rayIndex / 9) * Math.PI * 2;
+            var crackX = Math.cos(rayAngle) * 0.16;
+            var crackY = Math.sin(rayAngle) * 0.16;
+            for (var crackStep = 0; crackStep < 3; crackStep++) {
+              var stepAngle = rayAngle + (crackStep % 2 === 0 ? 0.24 : -0.3);
+              var stepLength = 0.72 + (crackStep % 2) * 0.2;
+              var nextX = crackX + Math.cos(stepAngle) * stepLength;
+              var nextY = crackY + Math.sin(stepAngle) * stepLength;
+              addCrackSegment(
+                crackX,
+                crackY,
+                nextX,
+                nextY,
+                crackStep === 1 ? blueMat : brightMat,
+                crackStep === 1 ? 0.045 : 0.075
+              );
+              if (crackStep === 1 && rayIndex % 2 === 0) {
+                var branchAngle = stepAngle + (rayIndex % 4 === 0 ? 0.8 : -0.8);
+                addCrackSegment(
+                  crackX,
+                  crackY,
+                  crackX + Math.cos(branchAngle) * 0.72,
+                  crackY + Math.sin(branchAngle) * 0.72,
+                  blueMat,
+                  0.045
+                );
+              }
+              crackX = nextX;
+              crackY = nextY;
+            }
+          }
+
+          var ring = new THREE.Mesh(
+            new THREE.RingGeometry(2.15, 2.24, 48),
+            new THREE.MeshBasicMaterial({
+              color: 0xb8e6ff,
+              transparent: true,
+              opacity: 0.82,
+              side: THREE.DoubleSide,
+              depthWrite: false
+            })
+          );
+          group.add(ring);
+          group.position.set(x, y, z);
+          group.rotation.y = Math.atan2(dir.x, dir.z);
+          state3D.scene.add(group);
+          mesh = group;
+        }
+
+        state.effects.push({
+          x: x,
+          y: y,
+          z: z,
+          maxRadius: 1.4,
+          age: 0,
+          duration: 0.42,
+          isQuakeCrack: true,
+          dirX: dir.x,
+          dirZ: dir.z,
+          mesh: mesh
+        });
+      }
+
+      function spawnQuakeWindProjectile(x, y, z, dir, targetDistance) {
+        var speed = 52;
+        var mesh = null;
+        if (state.threeReady && state3D.scene) {
+          var group = new THREE.Group();
+          var windMat = new THREE.MeshBasicMaterial({
+            color: 0xb8e6ff,
+            transparent: true,
+            opacity: 0.82,
+            depthWrite: false,
+            blending: THREE.AdditiveBlending
+          });
+          var coreMat = new THREE.MeshBasicMaterial({
+            color: 0xffffff,
+            transparent: true,
+            opacity: 0.98,
+            depthWrite: false,
+            blending: THREE.AdditiveBlending
+          });
+          var core = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.2, 2.4), coreMat);
+          var sideLeft = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.12, 2.05), windMat);
+          var sideRight = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.12, 2.05), windMat);
+          sideLeft.position.set(-0.4, 0.08, -0.12);
+          sideRight.position.set(0.4, -0.08, -0.12);
+          var ring = new THREE.Mesh(
+            new THREE.TorusGeometry(0.56, 0.075, 7, 18),
+            new THREE.MeshBasicMaterial({
+              color: 0x74c0fc,
+              transparent: true,
+              opacity: 0.9,
+              depthWrite: false,
+              blending: THREE.AdditiveBlending
+            })
+          );
+          ring.position.z = 0.7;
+          group.add(core, sideLeft, sideRight, ring);
+          group.position.set(x, y, z);
+          group.rotation.y = Math.atan2(dir.x, dir.z);
+          state3D.scene.add(group);
+          mesh = group;
+        }
+
+        state.windBullets.push({
+          x: x,
+          y: y,
+          z: z,
+          vx: dir.x * speed,
+          vz: dir.z * speed,
+          radius: 1.6,
+          dmg: 54,
+          knockback: 28,
+          age: 0,
+          maxAge: Math.min(0.82, Math.max(0.32, targetDistance / speed + 0.16)),
+          isQuake: true,
+          mesh: mesh
+        });
+      }
+
+      function launchQuakePunchWave() {
+        var p = state.player;
+        var dir = { x: p.quakePunchDirX, z: p.quakePunchDirZ };
+        var impactX = p.x + dir.x * 2.5;
+        var impactY = p.y + 2.35;
+        var impactZ = p.z + dir.z * 2.5;
+        spawnQuakeCrackEffect(impactX, impactY, impactZ, dir);
+        SoundFX.tactSlam();
+        state.screenShake = Math.max(state.screenShake, 0.32);
+
+        var targets = [];
+        for (var i = 0; i < state.enemies.length; i++) {
+          var enemy = state.enemies[i];
+          var dx = enemy.x - impactX;
+          var dz = enemy.z - impactZ;
+          var distance = Math.hypot(dx, dz);
+          var forward = dx * dir.x + dz * dir.z;
+          if (distance <= 34 && forward >= -1) targets.push({ enemy: enemy, distance: distance });
+        }
+        targets.sort(function (a, b) { return a.distance - b.distance; });
+
+        if (targets.length === 0) {
+          spawnQuakeWindProjectile(impactX, impactY, impactZ, dir, 30);
+          return;
+        }
+
+        for (var targetIndex = 0; targetIndex < Math.min(4, targets.length); targetIndex++) {
+          var target = targets[targetIndex].enemy;
+          var aimX = target.x + target.vx * 0.08 - impactX;
+          var aimZ = target.z + target.vz * 0.08 - impactZ;
+          var aimDistance = Math.hypot(aimX, aimZ);
+          var projectileDir = aimDistance > 0.001
+            ? { x: aimX / aimDistance, z: aimZ / aimDistance }
+            : dir;
+          spawnQuakeWindProjectile(impactX, impactY, impactZ, projectileDir, aimDistance);
+        }
+      }
+
+      function updateQuakePunch(dt) {
+        var p = state.player;
+        if (p.char !== "nightwake" || p.quakePunchTimer <= 0) return;
+        p.quakePunchElapsed = Math.min(p.quakePunchDuration, p.quakePunchElapsed + dt);
+        p.quakePunchTimer = Math.max(0, p.quakePunchTimer - dt);
+        if (!p.quakePunchImpactDone && p.quakePunchElapsed >= 0.16) {
+          p.quakePunchImpactDone = true;
+          launchQuakePunchWave();
+        }
+      }
+
       function spawnGammaKnifeStreak(x, y, z, yaw) {
         if (!state.threeReady || !state3D.scene) return;
         var group = new THREE.Group();
@@ -4609,6 +4818,24 @@
         var p = state.player;
         if (p.cd.s1 > 0 || !state.inMatch || state.paused || state.ended) return;
         if (p.char === "nightwake") {
+          if (p.nightwakeQMode === "Quake") {
+            if (p.energy < 20) {
+              showBanner("NEED 20 ENERGY", 0.9);
+              return;
+            }
+            var quakeDir = getAimDirection();
+            p.energy -= 20;
+            p.cd.s1 = 3.8;
+            p.quakePunchTimer = p.quakePunchDuration;
+            p.quakePunchElapsed = 0;
+            p.quakePunchImpactDone = false;
+            p.quakePunchDirX = quakeDir.x;
+            p.quakePunchDirZ = quakeDir.z;
+            p.attackAnimTimer = p.quakePunchDuration;
+            SoundFX.slash();
+            showBanner("GURA GURA - AIR SHATTER!", 1.1);
+            return;
+          }
           if (p.nightwakeQMode !== "Dark") {
             showBanner("SWITCH TO DARK FOR KUROUZU", 1.0);
             return;
@@ -5546,6 +5773,9 @@
         p.tactElapsed = 0;
         p.kurouzuTimer = 0;
         p.kurouzuHeld = false;
+        p.quakePunchTimer = 0;
+        p.quakePunchElapsed = 0;
+        p.quakePunchImpactDone = false;
         p.blackHoleTimer = 0;
         p.blackHoleHeld = false;
         p.blackHoleFade = 0;
@@ -6138,6 +6368,7 @@
         if (p.cd.dash > 0) p.cd.dash = Math.max(0, p.cd.dash - dt);
         updateKurouzu(dt);
         updateBlackHole(dt);
+        updateQuakePunch(dt);
 
         if (p.attackAnimTimer > 0) p.attackAnimTimer = Math.max(0, p.attackAnimTimer - dt);
         if (p.m1PunchTimer > 0) {
@@ -6892,7 +7123,7 @@
               if (!p.awakened) {
                 p.awakening = Math.min(100, p.awakening + 7);
               }
-              spawnEffect(wbe.x, 1.1, wbe.z, p.awakened ? 0xffffff : 0x74c0fc, 2.8, 0.2);
+              spawnEffect(wbe.x, 1.1, wbe.z, wb.isQuake ? 0xe9f5ff : p.awakened ? 0xffffff : 0x74c0fc, 2.8, 0.2);
               if (wbe.hp <= 0) {
                 SoundFX.ko();
                 state.kills++;
@@ -6984,6 +7215,10 @@
             } else if (fx.isWind) {
               var ws = 0.75 + t * fx.maxRadius;
               fx.mesh.scale.set(ws * 0.85, ws * 0.85, 1.0 + t * 2.2);
+            } else if (fx.isQuakeCrack) {
+              var crackScale = 0.78 + t * fx.maxRadius;
+              fx.mesh.scale.set(crackScale, crackScale, 1);
+              fx.mesh.rotation.z = Math.sin(state.clockTime * 28) * 0.025;
             } else {
               var s = 0.25 + t * fx.maxRadius;
               fx.mesh.scale.set(s, s, s);
@@ -7288,6 +7523,10 @@
             var darkModeActive = p.nightwakeQMode === "Dark";
             var kurouzuActive = darkModeActive && p.kurouzuTimer > 0;
             var blackHoleActive = darkModeActive && p.blackHoleFade > 0.001;
+            var quakePunchActive = p.quakePunchTimer > 0;
+            var quakePunchProgress = p.quakePunchDuration > 0
+              ? 1 - p.quakePunchTimer / p.quakePunchDuration
+              : 1;
             var blackHoleGlitch = blackHoleActive
               ? Math.pow(Math.max(0, (Math.sin(state.clockTime * 47) - 0.8) / 0.2), 5)
               : 0;
@@ -7435,10 +7674,15 @@
             nr.leftLeg.rotation.z = blackHoleActive ? 0.48 : 0;
             nr.rightLeg.rotation.z = blackHoleActive ? -0.48 : 0;
             nr.rightArm.position.y = blackHoleActive ? 1.48 : 2.58;
-            nr.rightArm.rotation.x = kurouzuActive ? -2.2 : blackHoleActive ? 0.12 : p.attackAnimTimer > 0 ? -1.4 : -stride * 0.45;
-            nr.rightArm.rotation.z = kurouzuActive ? 0.06 + Math.sin(state.clockTime * 8) * 0.025 : 0;
+            var quakePunchPitch = quakePunchProgress < 0.2 ? -0.72 : quakePunchProgress < 0.72 ? -1.88 : -1.3;
+            nr.rightArm.rotation.x = kurouzuActive ? -2.2 : blackHoleActive ? 0.12 : quakePunchActive ? quakePunchPitch : p.attackAnimTimer > 0 ? -1.4 : -stride * 0.45;
+            nr.rightArm.rotation.z = kurouzuActive
+              ? 0.06 + Math.sin(state.clockTime * 8) * 0.025
+              : quakePunchActive ? -0.12 : 0;
             nr.leftArm.position.y = blackHoleActive ? 2.05 : 2.58;
-            nr.leftArm.rotation.x = kurouzuActive || blackHoleActive ? 0 : p.attackAnimTimer > 0 ? -1.4 : stride * 0.45;
+            nr.leftArm.rotation.x = kurouzuActive || blackHoleActive
+              ? 0
+              : quakePunchActive ? -0.28 : p.attackAnimTimer > 0 ? -1.4 : stride * 0.45;
             nr.headGroup.rotation.x = blackHoleActive ? 0.28 : p.attackAnimTimer > 0 ? -0.04 : 0;
             nr.cape.rotation.x = blackHoleActive ? 0.36 : 0.12 + Math.sin(state.clockTime * 3.2) * 0.035;
             nr.cape.rotation.z = Math.sin(state.clockTime * 2.4) * 0.025;
@@ -7728,12 +7972,59 @@
           var prog = Math.min(1, fx.age / Math.max(0.01, fx.duration));
           var ex = cx + (fx.x - p.x) * scale;
           var ey = cy + (fx.z - p.z) * scale;
+          if (fx.isQuakeCrack) {
+            ctx2d.save();
+            ctx2d.translate(ex, ey);
+            ctx2d.rotate(Math.atan2(fx.dirZ, fx.dirX));
+            ctx2d.globalAlpha = 1 - prog;
+            ctx2d.strokeStyle = "#e9f5ff";
+            ctx2d.lineWidth = Math.max(1.5, scale * 0.1);
+            var crackLength = Math.max(7, scale * (0.75 + prog * 0.9));
+            for (var crackRay = 0; crackRay < 9; crackRay++) {
+              var crackAngle = (crackRay / 9) * Math.PI * 2;
+              var crackX = 0;
+              var crackY = 0;
+              ctx2d.beginPath();
+              ctx2d.moveTo(crackX, crackY);
+              for (var crackSegment = 0; crackSegment < 3; crackSegment++) {
+                var segmentAngle = crackAngle + (crackSegment % 2 === 0 ? 0.22 : -0.3);
+                crackX += Math.cos(segmentAngle) * crackLength * 0.38;
+                crackY += Math.sin(segmentAngle) * crackLength * 0.38;
+                ctx2d.lineTo(crackX, crackY);
+              }
+              ctx2d.stroke();
+            }
+            ctx2d.restore();
+            continue;
+          }
           var er = Math.max(4, (0.3 + prog * fx.maxRadius) * scale);
           ctx2d.strokeStyle = "rgba(255, 224, 102, " + (1 - prog).toFixed(2) + ")";
           ctx2d.lineWidth = 2.5;
           ctx2d.beginPath();
           ctx2d.arc(ex, ey, er, 0, Math.PI * 2);
           ctx2d.stroke();
+        }
+
+        for (var quakeBulletIndex = 0; quakeBulletIndex < state.windBullets.length; quakeBulletIndex++) {
+          var quakeBullet = state.windBullets[quakeBulletIndex];
+          if (!quakeBullet.isQuake) continue;
+          var quakeBulletX = cx + (quakeBullet.x - p.x) * scale;
+          var quakeBulletY = cy + (quakeBullet.z - p.z) * scale;
+          ctx2d.save();
+          ctx2d.translate(quakeBulletX, quakeBulletY);
+          ctx2d.rotate(Math.atan2(quakeBullet.vz, quakeBullet.vx));
+          ctx2d.globalAlpha = Math.max(0, 1 - quakeBullet.age / quakeBullet.maxAge);
+          ctx2d.strokeStyle = "#b8e6ff";
+          ctx2d.lineWidth = Math.max(2, scale * 0.16);
+          ctx2d.beginPath();
+          ctx2d.moveTo(-scale * 1.15, 0);
+          ctx2d.lineTo(scale * 0.75, 0);
+          ctx2d.moveTo(-scale * 0.72, -scale * 0.2);
+          ctx2d.lineTo(scale * 0.45, -scale * 0.2);
+          ctx2d.moveTo(-scale * 0.72, scale * 0.2);
+          ctx2d.lineTo(scale * 0.45, scale * 0.2);
+          ctx2d.stroke();
+          ctx2d.restore();
         }
 
         for (var eI = 0; eI < state.enemies.length; eI++) {
