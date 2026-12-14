@@ -7555,7 +7555,7 @@
           }
         }
         if (dom.renderDebugDetail) {
-          var errText = scene3D.lastError || (state.contextLost ? "WebGL context lost on canvas." : "3D renderer inactive; using 2D rooftop canvas.");
+          var errText = scene3D.lastError || (using3D ? "WebGL renderer active." : state.contextLost ? "WebGL context lost on canvas." : "3D renderer inactive; using 2D rooftop canvas.");
           dom.renderDebugDetail.innerHTML =
             "<strong>3D Ready:</strong> " + (using3D ? "YES" : "NO") +
             " &bull; <strong>DPR:</strong> " + (window.devicePixelRatio || 1).toFixed(1) +
